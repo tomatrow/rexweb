@@ -969,7 +969,25 @@ enum JS {
   if (!el) return { error: 'no element for ' + t + ' (run snapshot first for e-refs)' };
   el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
   const r = el.getBoundingClientRect();
+  window.__rexwebHit = false;
+  window.__rexwebTarget = el;
+  addEventListener('mousedown', e => { if (e.isTrusted) window.__rexwebHit = true; }, { capture: true, once: true });
   return { x: r.left + r.width / 2, y: r.top + r.height / 2, tag: el.tagName.toLowerCase() };
+  """#
+
+  static let clickFallback = #"""
+  if (window.__rexwebHit) return false;
+  const el = window.__rexwebTarget;
+  window.__rexwebTarget = null;
+  if (!el || !el.isConnected) return false;
+  const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0 };
+  el.dispatchEvent(new PointerEvent('pointerdown', o));
+  el.dispatchEvent(new MouseEvent('mousedown', o));
+  if (el.focus) el.focus();
+  el.dispatchEvent(new PointerEvent('pointerup', o));
+  el.dispatchEvent(new MouseEvent('mouseup', o));
+  el.click();
+  return true;
   """#
 
   static let fill = #"""
@@ -1364,7 +1382,11 @@ final class App: NSObject, NSApplicationDelegate {
         if let err = d["error"] as? String { return fail(err) }
         let x = (d["x"] as? NSNumber)?.doubleValue ?? 0, y = (d["y"] as? NSNumber)?.doubleValue ?? 0
         self.nativeClick(p, x: x, y: y)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { p.waitForLoad { _ in ok(p.info()) } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+          self.js(p, JS.clickFallback, [:]) { _, _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { p.waitForLoad { _ in ok(p.info()) } }
+          }
+        }
       }
     case "/type":
       js(p, JS.fill, ["target": input["target"] as? String ?? "", "text": input["text"] as? String ?? "",
@@ -1416,7 +1438,11 @@ final class App: NSObject, NSApplicationDelegate {
     for (type, dt) in [(NSEvent.EventType.leftMouseDown, 0.0), (.leftMouseUp, 0.03)] {
       if let ev = NSEvent.mouseEvent(with: type, location: pt, modifierFlags: [], timestamp: t + dt,
                                      windowNumber: p.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
-        p.window.sendEvent(ev)
+        if let v = p.window.contentView?.hitTest(p.window.contentView!.convert(pt, from: nil)), v.isDescendant(of: p.web) {
+          type == .leftMouseDown ? v.mouseDown(with: ev) : v.mouseUp(with: ev)
+        } else {
+          p.window.sendEvent(ev)
+        }
       }
     }
   }

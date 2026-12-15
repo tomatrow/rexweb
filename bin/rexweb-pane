@@ -3,12 +3,13 @@
 # view over this pane's body; this process keeps the pane alive, re-registers
 # the panel if RexWeb restarts, and closes the panel when the pane goes away.
 set -u
-PATH="$PATH:/usr/bin:/opt/homebrew/bin:/usr/local/bin"
+PATH="$PATH:/usr/bin:/opt/homebrew/bin:/usr/local/bin${REX_BIN_DIR:+:$REX_BIN_DIR}"
 url="${1:-}"
 cfg="$HOME/.rexweb/config.json"
 port="${REXWEB_PORT:-$(jq -r '.port // 18802' "$cfg" 2>/dev/null || echo 18802)}"
 id="${REX_BLOCK:?rexweb-pane must run inside a Rex pane}"
-session="${REX_SESSION:?rexweb-pane must run inside a Rex pane}"
+session="${REX_SESSION:-$(rex block inspect "$id" --json 2>/dev/null | jq -r '.session_id // empty' 2>/dev/null)}"
+[ -n "$session" ] || { printf '  rexweb · could not find the Rex session for %s. Run: rexweb doctor\n' "$id"; sleep 3600; exit 1; }
 focus="${REXWEB_FOCUS:-false}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
